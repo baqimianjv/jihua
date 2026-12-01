@@ -1,0 +1,24 @@
+# ===== 求职计划 App =====
+
+# Android SDK 与本地构建缓存（体积大，不入库）
+build/sdk/
+build/*.log
+*.hprof
+
+# ===== 安全：签名证书与密钥，绝不入库 =====
+签名证书/
+**/签名证书/
+*.keystore
+*.jks
+*.p12
+
+# 依赖
+node_modules
+node_modules/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.local
+.idea/
+.vscode/
