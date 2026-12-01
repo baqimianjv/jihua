@@ -81,7 +81,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.onResume();
+        if (webView != null) {
+            webView.onResume();
+            // 回到前台时让页面重新检查日期，避免跨天后“今日”仍停留在旧日期
+            webView.evaluateJavascript("window.__refreshDate && window.__refreshDate();", null);
+        }
     }
 
     @Override

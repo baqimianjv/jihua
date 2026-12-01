@@ -69,6 +69,7 @@
     route: 'main',
     weekId: null,
     filter: 0,
+    dayCursor: null,
     done: saved.done,
     ms: saved.ms
   };
@@ -91,7 +92,13 @@
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
   }
 
-  var TODAY = iso(startOfToday());
+  var DATE_OVERRIDE = null;
+
+  function todayISO() {
+    return DATE_OVERRIDE || iso(startOfToday());
+  }
+
+  var TODAY = todayISO();
 
   function fmtShort(s) {
     var d = parseISO(s);
@@ -135,24 +142,37 @@
     return null;
   }
 
-  function focusInfo() {
-    var wk = currentWeek();
+  function focusInfo(dateStr) {
+    var date = dateStr || TODAY;
+    var wk = null;
+    for (var i = 0; i < WEEKS.length; i++) {
+      if (weekContains(WEEKS[i], date)) { wk = WEEKS[i]; break; }
+    }
     if (wk) {
       var day = null;
-      for (var i = 0; i < wk.days.length; i++) {
-        if (dayContains(wk.days[i], TODAY)) { day = wk.days[i]; break; }
+      for (var j = 0; j < wk.days.length; j++) {
+        if (dayContains(wk.days[j], date)) { day = wk.days[j]; break; }
       }
-      return { week: wk, day: day || wk.days[0], isToday: !!day };
+      return { week: wk, day: day || wk.days[0], isToday: date === TODAY, date: date, phase: '' };
     }
-    if (TODAY < WEEKS[0].start) {
-      return { week: WEEKS[0], day: WEEKS[0].days[0], isToday: false, phase: 'before' };
+    if (date < WEEKS[0].start) {
+      return { week: WEEKS[0], day: WEEKS[0].days[0], isToday: false, date: date, phase: 'before' };
     }
     var last = WEEKS[WEEKS.length - 1];
-    return { week: last, day: last.days[last.days.length - 1], isToday: false, phase: 'after' };
+    return { week: last, day: last.days[last.days.length - 1], isToday: false, date: date, phase: 'after' };
+  }
+
+  function shiftDate(dateStr, delta) {
+    var d = parseISO(dateStr);
+    return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + delta));
+  }
+
+  function focusDate() {
+    return state.dayCursor || TODAY;
   }
 
   function daysLeft() {
-    var diff = Math.round((parseISO(D.meta.end).getTime() - startOfToday().getTime()) / DAY_MS);
+    var diff = Math.round((parseISO(D.meta.end).getTime() - parseISO(TODAY).getTime()) / DAY_MS);
     return Math.max(0, diff);
   }
 
@@ -237,10 +257,12 @@
     pill.className = 'bar-pill';
 
     if (state.tab === 'today') {
+      var f = focusInfo(focusDate());
       title.textContent = '求职计划';
-      sub.textContent = 'Java 全栈 · 26 周';
-      var cw = currentWeek();
-      pill.textContent = cw ? cw.id : (TODAY < D.meta.start ? '未开始' : '26 周');
+      sub.textContent = state.dayCursor ? fmtCN(f.date) + ' ' + weekdayCN(f.date) : 'Java 全栈 · 26 周';
+      if (f.phase === 'before') pill.textContent = '未开始';
+      else if (f.phase === 'after') pill.textContent = '26 周';
+      else pill.textContent = f.week.id;
     } else if (state.tab === 'plan') {
       title.textContent = '全部计划';
       sub.textContent = '5 个阶段 · 26 周 · ' + TOTAL_DAYS + ' 天';
@@ -256,8 +278,9 @@
   /* ---------- render: today ---------- */
 
   function renderToday() {
-    var f = focusInfo();
+    var f = focusInfo(focusDate());
     var wk = f.week;
+    var date = f.date;
     var stage = STAGE_BY_WEEK[wk.id];
     var idx = wk.days.indexOf(f.day);
     var id = dayId(wk, idx);
@@ -270,14 +293,14 @@
 
     var eyebrow;
     if (f.phase === 'before') {
-      eyebrow = '计划未开始 · 距开始 ' + Math.max(0, daysBetween(TODAY, wk.start)) + ' 天';
+      eyebrow = '计划未开始 · 距开始 ' + Math.max(0, daysBetween(date, wk.start)) + ' 天';
     } else if (f.phase === 'after') {
       eyebrow = '26 周计划已走完 · 回头看看走了多远';
     } else {
-      eyebrow = fmtCN(TODAY) + ' ' + weekdayCN(TODAY) + ' · ' + wk.id;
+      eyebrow = fmtCN(date) + ' ' + weekdayCN(date) + ' · ' + wk.id;
     }
 
-    var weekLabel = f.phase === 'before' ? '首周计划' : (f.phase === 'after' ? '最后一周' : '本周计划');
+    var weekLabel = f.phase === 'before' ? '首周计划' : (f.phase === 'after' ? '最后一周' : (wk === currentWeek() ? '本周计划' : '当周计划'));
     var weekPct = Math.round((weekDoneDays(wk) / weekTotalDays(wk)) * 100);
 
     var html = '';
@@ -286,9 +309,13 @@
     html += '<h1>' + esc(title) + '</h1>';
     if (learn) html += '<div class="hero-learn">' + esc(learn) + '</div>';
     html += '<div class="hero-foot">';
-    html += '<span>本周 <b>' + weekDoneDays(wk) + '</b>/' + weekTotalDays(wk) + ' 天 · ' + (done ? '今天已完成，轻点可取消' : '轻点右侧打勾') + '</span>';
+    html += '<span>本周 <b>' + weekDoneDays(wk) + '</b>/' + weekTotalDays(wk) + ' 天 · ' + (done ? '已完成，轻点可取消' : '轻点右侧打勾') + '</span>';
     html += '<button type="button" class="hero-check' + (done ? ' done' : '') + '" data-day="' + id + '" aria-label="' + (done ? '取消完成' : '标记今天完成') + '" aria-pressed="' + done + '">' + CHECK_ICON + '</button>';
     html += '</div></section>';
+
+    html += '<div class="day-hint"><span>' + (date === TODAY ? '左右滑动查看前后日期' : '正在查看 ' + esc(fmtCN(date)) + ' ' + esc(weekdayCN(date))) + '</span>';
+    if (date !== TODAY) html += '<button type="button" class="day-today" data-action="go-today">回到今天</button>';
+    html += '</div>';
 
     html += '<div class="stats">';
     html += '<div class="stat"><div class="stat-value">' + s.done + '<span>/ ' + s.total + ' 天</span></div><div class="stat-label">已完成</div></div>';
@@ -486,7 +513,7 @@
     html += '<div class="quote"><p>' + esc(D.quote) + '</p><span>写在 2026 年冬天</span></div>';
 
     html += '<button type="button" class="danger" data-action="reset">清空所有进度</button>';
-    html += '<p class="foot-note">求职计划 v1.0.0 · 数据只保存在本机<br>离线可用，不会上传任何信息</p>';
+    html += '<p class="foot-note">求职计划 v1.1.0 · 数据只保存在本机<br>离线可用，不会上传任何信息</p>';
 
     return html;
   }
@@ -510,9 +537,10 @@
     }, 150);
   }
 
-  function render(animate) {
+  function render(animate, dir) {
     updateBar();
     document.body.classList.toggle('detail', state.route === 'week');
+    document.body.classList.toggle('swipe-mode', state.route === 'main' && state.tab === 'today');
 
     var view = document.getElementById('view');
     var html;
@@ -529,12 +557,10 @@
 
     view.innerHTML = html;
 
+    view.classList.remove('screen', 'screen-next', 'screen-prev');
     if (animate) {
-      view.classList.remove('screen');
       void view.offsetWidth;
-      view.classList.add('screen');
-    } else {
-      view.classList.remove('screen');
+      view.classList.add(dir === 1 ? 'screen-next' : (dir === -1 ? 'screen-prev' : 'screen'));
     }
 
     var tabs = document.querySelectorAll('#tabbar .tab');
@@ -550,6 +576,7 @@
     state.tab = tab;
     state.route = 'main';
     state.weekId = null;
+    if (tab === 'today') state.dayCursor = null;
     render(true);
     scrollTop();
   }
@@ -572,8 +599,33 @@
     scrollTop();
   }
 
+  function navigateDay(delta) {
+    var base = focusDate();
+    var target = shiftDate(base, delta);
+    var min = WEEKS[0].start;
+    var max = WEEKS[WEEKS.length - 1].end;
+    if (target < min) target = min;
+    if (target > max) target = max;
+    if (target === base) return false;
+    state.dayCursor = target === TODAY ? null : target;
+    cancelPending();
+    render(true, delta);
+    scrollTop();
+    return true;
+  }
+
+  function goToday() {
+    var from = focusDate();
+    if (from === TODAY) return;
+    state.dayCursor = null;
+    cancelPending();
+    render(true, from < TODAY ? 1 : -1);
+    scrollTop();
+  }
+
   window.__back = function () {
     if (state.route === 'week') { goBack(); return 'true'; }
+    if (state.tab === 'today' && state.dayCursor) { goToday(); return 'true'; }
     if (state.tab !== 'today') { setTab('today'); return 'true'; }
     return 'false';
   };
@@ -667,6 +719,7 @@
     if (!btn) return;
     var tab = btn.getAttribute('data-tab');
     if (tab === state.tab && state.route === 'main') {
+      if (tab === 'today' && state.dayCursor) { goToday(); return; }
       scrollTop();
       return;
     }
@@ -707,14 +760,98 @@
       var action = actionBtn.getAttribute('data-action');
       if (action === 'go-plan') setTab('plan');
       else if (action === 'go-more') setTab('more');
+      else if (action === 'go-today') goToday();
       else if (action === 'reset') openReset();
     }
   });
+
+  /* ---------- swipe between days ---------- */
+
+  var viewEl = document.getElementById('view');
+  var swipe = { x: 0, y: 0, live: false, axis: '', muteClick: false };
+
+  function swipeEnabled() {
+    return state.route === 'main' && state.tab === 'today';
+  }
+
+  viewEl.addEventListener('touchstart', function (e) {
+    if (!swipeEnabled() || e.touches.length !== 1) return;
+    swipe.x = e.touches[0].clientX;
+    swipe.y = e.touches[0].clientY;
+    swipe.axis = '';
+    swipe.live = true;
+  }, { passive: true });
+
+  viewEl.addEventListener('touchmove', function (e) {
+    if (!swipe.live || e.touches.length !== 1) return;
+    var dx = e.touches[0].clientX - swipe.x;
+    var dy = e.touches[0].clientY - swipe.y;
+    if (!swipe.axis) {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) swipe.axis = 'x';
+      else if (Math.abs(dy) > 12) swipe.axis = 'y';
+    }
+    if (swipe.axis === 'x' && e.cancelable) e.preventDefault();
+  }, { passive: false });
+
+  function endSwipe(e, cancelled) {
+    if (!swipe.live) return;
+    swipe.live = false;
+    if (cancelled || swipe.axis !== 'x' || !e.changedTouches || !e.changedTouches.length) return;
+    var dx = e.changedTouches[0].clientX - swipe.x;
+    var dy = e.changedTouches[0].clientY - swipe.y;
+    if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.1) return;
+    swipe.muteClick = true;
+    setTimeout(function () { swipe.muteClick = false; }, 400);
+    navigateDay(dx < 0 ? 1 : -1);
+  }
+
+  viewEl.addEventListener('touchend', function (e) { endSwipe(e, false); }, { passive: true });
+  viewEl.addEventListener('touchcancel', function (e) { endSwipe(e, true); }, { passive: true });
+
+  viewEl.addEventListener('click', function (e) {
+    if (!swipe.muteClick) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
+  document.addEventListener('keydown', function (e) {
+    if (!swipeEnabled()) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); navigateDay(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); navigateDay(1); }
+  });
+
+  /* ---------- date rollover ---------- */
+
+  function refreshToday() {
+    if (DATE_OVERRIDE) return;
+    var t = todayISO();
+    if (t === TODAY) return;
+    TODAY = t;
+    if (state.dayCursor === TODAY) state.dayCursor = null;
+    if (state.route === 'main' && state.tab === 'today' && !state.dayCursor) {
+      render(false);
+    } else {
+      updateBar();
+    }
+  }
+
+  window.__refreshDate = function () { refreshToday(); return 'true'; };
+
+  setInterval(refreshToday, 60000);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refreshToday();
+  });
+  window.addEventListener('focus', function () { refreshToday(); });
 
   /* ---------- boot ---------- */
 
   try {
     var params = new URLSearchParams(window.location.search);
+    var qDate = params.get('date');
+    if (qDate && /^\d{4}-\d{2}-\d{2}$/.test(qDate)) {
+      DATE_OVERRIDE = qDate;
+      TODAY = qDate;
+    }
     var qTab = params.get('tab');
     if (qTab === 'plan' || qTab === 'more' || qTab === 'today') state.tab = qTab;
     var qWeek = params.get('week');

@@ -15,7 +15,7 @@ $platformJar = Join-Path $sdkDir 'platform\android-36\android.jar'
 $bt = Join-Path $sdkDir 'buildtools\android-14'
 $keystore = Join-Path $root '签名证书\job-plan.keystore'
 
-if (-not $OutApk) { $OutApk = Join-Path $root '求职计划-v1.0.0.apk' }
+if (-not $OutApk) { $OutApk = Join-Path $root '求职计划-v1.1.0.apk' }
 $OutApk = [System.IO.Path]::GetFullPath($OutApk)
 
 if (-not (Test-Path $platformJar)) { throw "Missing $platformJar" }
@@ -66,8 +66,8 @@ Write-Host '[2/7] aapt2 link'
   --manifest (Join-Path $androidDir 'AndroidManifest.xml') `
   --min-sdk-version 24 `
   --target-sdk-version 34 `
-  --version-code 1 `
-  --version-name '1.0.0' `
+  --version-code 2 `
+  --version-name '1.1.0' `
   --auto-add-overlay `
   $resZip
 Assert-Ok 'aapt2 link'
